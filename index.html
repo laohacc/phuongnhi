@@ -1,0 +1,365 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <title>Moon Garden - Genshin Style Prototype</title>
+    <style>
+        body { margin: 0; overflow: hidden; background-color: #000; font-family: 'Segoe UI', sans-serif; }
+        #ui {
+            position: absolute; top: 20px; left: 20px; color: white;
+            text-shadow: 0 0 10px #00ffff; pointer-events: none;
+        }
+        .key { display: inline-block; background: rgba(255,255,255,0.2); padding: 5px 10px; border-radius: 4px; border: 1px solid rgba(255,255,255,0.5); }
+    </style>
+</head>
+<body>
+    <div id="ui">
+        <h1>🌸 Vườn Hoa Ánh Trăng</h1>
+        <p>Di chuyển: <span class="key">W</span> <span class="key">A</span> <span class="key">S</span> <span class="key">D</span></p>
+        <p>Trồng hoa: <span class="key">E</span> | Thu hoạch: <span class="key">F</span></p>
+        <p>Số hoa đã thu hoạch: <span id="score">0</span></p>
+    </div>
+
+    <script type="importmap">
+        {
+            "imports": {
+                "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+                "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+            }
+        }
+    </script>
+
+    <script type="module">
+        import * as THREE from 'three';
+        import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+        import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+        import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+        import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+
+        // --- CẤU HÌNH CHUNG ---
+        const CONFIG = {
+            moveSpeed: 0.15,
+            growTime: 200, // Frames để hoa lớn
+            plantCooldown: 30,
+            colors: {
+                sky: 0x0b1026,
+                ground: 0x112211,
+                moon: 0xccddff,
+                flowerColors: [0xff66cc, 0x66ccff, 0xffff99, 0xcc99ff] // Hồng, Xanh, Vàng, Tím
+            }
+        };
+
+        let score = 0;
+        const scoreEl = document.getElementById('score');
+
+        // --- KHỞI TẠO SCENE ---
+        const scene = new THREE.Scene();
+        scene.background = new THREE.Color(CONFIG.colors.sky);
+        scene.fog = new THREE.FogExp2(CONFIG.colors.sky, 0.02);
+
+        const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 100);
+        camera.position.set(0, 12, 12);
+        camera.lookAt(0, 0, 0);
+
+        const renderer = new THREE.WebGLRenderer({ antialias: true });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.setPixelRatio(window.devicePixelRatio);
+        renderer.shadowMap.enabled = true;
+        document.body.appendChild(renderer.domElement);
+
+        // --- ÁNH SÁNG & MÔI TRƯỜNG ---
+        const ambientLight = new THREE.AmbientLight(0x404060, 0.5);
+        scene.add(ambientLight);
+
+        const moonLight = new THREE.DirectionalLight(CONFIG.colors.moon, 0.8);
+        moonLight.position.set(20, 50, -20);
+        moonLight.castShadow = true;
+        moonLight.shadow.mapSize.set(2048, 2048);
+        scene.add(moonLight);
+
+        // Mặt trăng giả
+        const moonGeo = new THREE.SphereGeometry(5, 32, 32);
+        const moonMat = new THREE.MeshBasicMaterial({ color: CONFIG.colors.moon });
+        const moon = new THREE.Mesh(moonGeo, moonMat);
+        moon.position.copy(moonLight.position).multiplyScalar(0.5);
+        scene.add(moon);
+
+        // Mặt đất
+        const groundGeo = new THREE.PlaneGeometry(100, 100);
+        const groundMat = new THREE.MeshStandardMaterial({ 
+            color: CONFIG.colors.ground, 
+            roughness: 0.8,
+            metalness: 0.1 
+        });
+        const ground = new THREE.Mesh(groundGeo, groundMat);
+        ground.rotation.x = -Math.PI / 2;
+        ground.receiveShadow = true;
+        scene.add(ground);
+
+        // --- POST PROCESSING (BLOOM EFFECT) ---
+        const composer = new EffectComposer(renderer);
+        const renderPass = new RenderPass(scene, camera);
+        composer.addPass(renderPass);
+
+        // Hiệu ứng phát sáng
+        const bloomPass = new UnrealBloomPass(new THREE.Vector2(window.innerWidth, window.innerHeight), 1.5, 0.4, 0.85);
+        bloomPass.threshold = 0;
+        bloomPass.strength = 1.2; // Độ mạnh ánh sáng
+        bloomPass.radius = 0.5;
+        composer.addPass(bloomPass);
+
+        // --- NHÂN VẬT (STYLIZED ANIME GIRL) ---
+        const playerGroup = new THREE.Group();
+        
+        // Váy
+        const dressGeo = new THREE.ConeGeometry(0.6, 1.5, 16);
+        const dressMat = new THREE.MeshToonMaterial({ color: 0xffffff });
+        const dress = new THREE.Mesh(dressGeo, dressMat);
+        dress.position.y = 0.75;
+        playerGroup.add(dress);
+
+        // Đầu
+        const headGeo = new THREE.SphereGeometry(0.4, 16, 16);
+        const headMat = new THREE.MeshToonMaterial({ color: 0xffccaa }); // Màu da
+        const head = new THREE.Mesh(headGeo, headMat);
+        head.position.y = 1.7;
+        playerGroup.add(head);
+
+        // Tóc
+        const hairGeo = new THREE.SphereGeometry(0.45, 16, 16);
+        const hairMat = new THREE.MeshToonMaterial({ color: 0x3366ff }); // Tóc xanh
+        const hair = new THREE.Mesh(hairGeo, hairMat);
+        hair.position.y = 1.75;
+        hair.position.z = -0.05;
+        playerGroup.add(hair);
+
+        // Đèn lồng (Cầm tay)
+        const lanternGeo = new THREE.CylinderGeometry(0.1, 0.15, 0.4, 6);
+        const lanternMat = new THREE.MeshBasicMaterial({ color: 0xffaa00 });
+        const lantern = new THREE.Mesh(lanternGeo, lanternMat);
+        lantern.position.set(0.6, 1, 0.3);
+        lantern.rotation.z = -0.5;
+        
+        // Đèn PointLight gắn vào đèn lồng
+        const lanternLight = new THREE.PointLight(0xffaa00, 2, 10);
+        lantern.add(lanternLight);
+        playerGroup.add(lantern);
+
+        playerGroup.castShadow = true;
+        scene.add(playerGroup);
+
+        // --- HỆ THỐNG TRỒNG TRỌT ---
+        const flowers = []; // Danh sách hoa
+        const particles = []; // Danh sách hiệu ứng hạt
+
+        class Flower {
+            constructor(position) {
+                this.age = 0;
+                this.maxAge = CONFIG.growTime;
+                this.isGrown = false;
+                
+                // Chọn màu ngẫu nhiên
+                const color = CONFIG.colors.flowerColors[Math.floor(Math.random() * CONFIG.colors.flowerColors.length)];
+
+                // Tạo thân cây
+                const stemGeo = new THREE.CylinderGeometry(0.05, 0.05, 0.1, 8);
+                const stemMat = new THREE.MeshStandardMaterial({ color: 0x00ff00 });
+                this.mesh = new THREE.Group();
+                const stem = new THREE.Mesh(stemGeo, stemMat);
+                stem.position.y = 0.05;
+                this.mesh.add(stem);
+
+                // Tạo nụ hoa (Ban đầu nhỏ xíu)
+                const budGeo = new THREE.DodecahedronGeometry(0.2);
+                const budMat = new THREE.MeshStandardMaterial({ 
+                    color: color, 
+                    emissive: color,
+                    emissiveIntensity: 0.2
+                });
+                this.bud = new THREE.Mesh(budGeo, budMat);
+                this.bud.position.y = 0.3;
+                this.bud.scale.set(0.1, 0.1, 0.1);
+                this.mesh.add(this.bud);
+
+                this.mesh.position.copy(position);
+                scene.add(this.mesh);
+                
+                // Ánh sáng riêng của hoa
+                this.light = new THREE.PointLight(color, 0, 3);
+                this.light.position.y = 0.5;
+                this.mesh.add(this.light);
+            }
+
+            update() {
+                if (this.age < this.maxAge) {
+                    this.age++;
+                    // Hiệu ứng lớn lên (Lerp)
+                    const progress = this.age / this.maxAge;
+                    const scale = 0.1 + (progress * 0.9);
+                    this.bud.scale.set(scale, scale, scale);
+                    this.mesh.rotation.y += 0.01; // Xoay nhẹ
+                    
+                    if (this.age === this.maxAge) {
+                        this.isGrown = true;
+                        this.bud.material.emissiveIntensity = 2.0; // Phát sáng rực rỡ khi chín
+                        this.light.intensity = 1.5;
+                        spawnParticles(this.mesh.position, this.bud.material.color);
+                    }
+                } else {
+                    // Hiệu ứng "thở" khi đã lớn
+                    this.bud.scale.setScalar(1 + Math.sin(Date.now() * 0.005) * 0.1);
+                }
+            }
+
+            remove() {
+                scene.remove(this.mesh);
+            }
+        }
+
+        // --- HỆ THỐNG PARTICLE (VFX) ---
+        function spawnParticles(pos, color) {
+            for (let i = 0; i < 10; i++) {
+                const geo = new THREE.SphereGeometry(0.05, 4, 4);
+                const mat = new THREE.MeshBasicMaterial({ color: color });
+                const p = new THREE.Mesh(geo, mat);
+                
+                // Vị trí ngẫu nhiên quanh hoa
+                p.position.copy(pos).add(new THREE.Vector3(
+                    (Math.random() - 0.5), 
+                    Math.random() + 0.5, 
+                    (Math.random() - 0.5)
+                ));
+                
+                // Vận tốc bay lên
+                p.userData = { 
+                    vel: new THREE.Vector3((Math.random()-0.5)*0.1, 0.1, (Math.random()-0.5)*0.1),
+                    life: 60 
+                };
+                
+                scene.add(p);
+                particles.push(p);
+            }
+        }
+
+        function updateParticles() {
+            for (let i = particles.length - 1; i >= 0; i--) {
+                const p = particles[i];
+                p.position.add(p.userData.vel);
+                p.userData.life--;
+                p.scale.setScalar(p.userData.life / 60); // Nhỏ dần
+                
+                if (p.userData.life <= 0) {
+                    scene.remove(p);
+                    particles.splice(i, 1);
+                }
+            }
+        }
+
+        // --- INPUT & ĐIỀU KHIỂN ---
+        const keys = { w: false, a: false, s: false, d: false };
+        let canPlant = true;
+
+        window.addEventListener('keydown', (e) => {
+            const key = e.key.toLowerCase();
+            if (keys.hasOwnProperty(key)) keys[key] = true;
+            
+            if (key === 'e' && canPlant) plantAction();
+            if (key === 'f') harvestAction();
+        });
+
+        window.addEventListener('keyup', (e) => {
+            const key = e.key.toLowerCase();
+            if (keys.hasOwnProperty(key)) keys[key] = false;
+            if (key === 'e') canPlant = true; 
+        });
+
+        function plantAction() {
+            // Chỉ trồng được nếu không đứng quá gần hoa khác
+            let tooClose = false;
+            for(let f of flowers) {
+                if(playerGroup.position.distanceTo(f.mesh.position) < 1.0) tooClose = true;
+            }
+
+            if(!tooClose) {
+                const flower = new Flower(playerGroup.position.clone());
+                flowers.push(flower);
+                spawnParticles(playerGroup.position, 0xffffff); // Hiệu ứng bụi trắng khi trồng
+                canPlant = false; // Chặn spam phím
+            }
+        }
+
+        function harvestAction() {
+            for (let i = flowers.length - 1; i >= 0; i--) {
+                const f = flowers[i];
+                // Kiểm tra khoảng cách và xem hoa đã lớn chưa
+                if (f.isGrown && playerGroup.position.distanceTo(f.mesh.position) < 1.5) {
+                    spawnParticles(f.mesh.position, 0xffff00); // Hiệu ứng vàng khi thu hoạch
+                    f.remove();
+                    flowers.splice(i, 1);
+                    score++;
+                    scoreEl.innerText = score;
+                }
+            }
+        }
+
+        // --- GAME LOOP ---
+        function animate() {
+            requestAnimationFrame(animate);
+
+            // 1. Xử lý di chuyển nhân vật
+            const dir = new THREE.Vector3();
+            if (keys.w) dir.z -= 1;
+            if (keys.s) dir.z += 1;
+            if (keys.a) dir.x -= 1;
+            if (keys.d) dir.x += 1;
+
+            if (dir.length() > 0) {
+                dir.normalize();
+                
+                // Di chuyển
+                playerGroup.position.add(dir.multiplyScalar(CONFIG.moveSpeed));
+                
+                // Xoay nhân vật theo hướng đi (Smooth rotation)
+                const targetAngle = Math.atan2(dir.x, dir.z);
+                const currentAngle = playerGroup.rotation.y;
+                // Lerp góc xoay
+                let angleDiff = targetAngle - currentAngle;
+                // Xử lý vòng lặp góc (để không xoay vòng tròn 360 độ vô nghĩa)
+                while (angleDiff > Math.PI) angleDiff -= Math.PI * 2;
+                while (angleDiff < -Math.PI) angleDiff += Math.PI * 2;
+                playerGroup.rotation.y += angleDiff * 0.1;
+
+                // Hiệu ứng "nhún nhảy" khi đi bộ
+                dress.scale.y = 1 + Math.sin(Date.now() * 0.02) * 0.1;
+                dress.scale.x = 1 - Math.sin(Date.now() * 0.02) * 0.05;
+            } else {
+                 // Đứng yên thì thở nhẹ
+                 dress.scale.set(1, 1, 1);
+                 playerGroup.position.y = Math.sin(Date.now() * 0.002) * 0.05;
+            }
+
+            // Camera đi theo nhân vật (Smooth Follow)
+            const targetCamPos = playerGroup.position.clone().add(new THREE.Vector3(0, 8, 10));
+            camera.position.lerp(targetCamPos, 0.05);
+            camera.lookAt(playerGroup.position);
+
+            // 2. Update logic Game
+            flowers.forEach(f => f.update());
+            updateParticles();
+
+            // 3. Render
+            composer.render();
+        }
+
+        // Xử lý resize màn hình
+        window.addEventListener('resize', () => {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            composer.setSize(window.innerWidth, window.innerHeight);
+        });
+
+        animate();
+    </script>
+</body>
+</html>
